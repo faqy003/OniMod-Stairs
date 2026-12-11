@@ -4,12 +4,8 @@ using STRINGS;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Reflection;
 using System.Reflection.Emit;
 using UnityEngine;
-using static AmbienceManager;
-using static Grid;
-using static Grid.Restriction;
 
 namespace Stairs
 {
@@ -74,6 +70,7 @@ namespace Stairs
         public static readonly Tag tag_ScaffoldingAlt2 = TagManager.Create(ScaffoldingAlt2Config.ID);
         public static bool ChainedDeconstruction = false;
         public static string sPath;
+
         public static void LoadStrings(string file, bool isTemplate = false)
         {
             if (!File.Exists(file)) return;
@@ -100,18 +97,6 @@ namespace Stairs
             Tech t = db.Techs.TryGet(tech);
             if (t == null) return;
             t.unlockedItemIDs.Add(buildingId);
-        }
-
-        private static MyTransitionLayer GetTransitionLayer(Navigator navigator)
-        {
-            if (navigator == null || navigator.transitionDriver == null) return null;
-            List<TransitionDriver.OverrideLayer> layers = navigator.transitionDriver.overrideLayers;
-            for (int i = 0; i < layers.Count; i++)
-            {
-                MyTransitionLayer layer = layers[i] as MyTransitionLayer;
-                if (layer != null) return layer;
-            }
-            return null;
         }
 
         // ------------- 初始化 -----------------
@@ -208,22 +193,21 @@ namespace Stairs
             }
         }
 
-        //安全感知修正
-        [HarmonyPatch(typeof(SafeCellSensor))]
-        [HarmonyPatch("Update")]
-        public class SafeCellSensor_Patch
-        {
-            public static bool Prefix(Navigator ___navigator)
-            {
-                if (___navigator == null) return true;
-                int cell = Grid.PosToCell(___navigator);
-                if (!Grid.IsValidCell(cell)) return true;
-                if (!MyGrid.IsHypotenuse(cell)) return true;
-                MyTransitionLayer layer = GetTransitionLayer(___navigator);
-                if (layer == null || !layer.isMovingOnStaris) return true;
-                return false;
-            }
-        }
+        //[HarmonyPatch(typeof(SafeCellSensor))]
+        //[HarmonyPatch("Update")]
+        //public class SafeCellSensor_Patch
+        //{
+        //    public static bool Prefix(Navigator ___navigator)
+        //    {
+        //        if (___navigator == null) return true;
+        //        int cell = Grid.PosToCell(___navigator);
+        //        if (!Grid.IsValidCell(cell)) return true;
+        //        if (!MyGrid.IsHypotenuse(cell)) return true;
+        //        MyTransitionLayer layer = (MyTransitionLayer)___navigator.transitionDriver.overrideLayers.Find(x => x.GetType() == typeof(MyTransitionLayer));
+        //        if (layer == null || !layer.isMovingOnStaris) return true;
+        //        return false;
+        //    }
+        //}
 
         [HarmonyPatch(typeof(AsyncPathProber.Manager))]
         [HarmonyPatch("makeWorkOrder")]
@@ -231,60 +215,17 @@ namespace Stairs
         {
             public static void Postfix(Navigator nav, ref AsyncPathProber.WorkOrder __result)
             {
-                MyTransitionLayer layer = GetTransitionLayer(nav);
+                if (nav == null || nav.transitionDriver == null || MyGrid.Masks == null) return;
+                MyTransitionLayer layer = (MyTransitionLayer)nav.transitionDriver.overrideLayers.Find(x => x.GetType() == typeof(MyTransitionLayer));
                 if (layer == null || !layer.isMovingOnStaris) return;
+
                 if (!Grid.IsValidCell(layer.transitionOriginCell)) return;
-                if (MyGrid.Masks == null || MyGrid.IsHypotenuse(layer.transitionOriginCell)) return;
 
-                __result.originCell = layer.transitionOriginCell;
+                if (!MyGrid.IsHypotenuse(layer.transitionOriginCell))
+                {
+                    __result.originCell = layer.transitionOriginCell;
+                }
             }
-        }
-
-        [HarmonyPatch(typeof(Navigator))]
-        [HarmonyPatch("Stop", new Type[] { typeof(bool), typeof(bool) })]
-        public static class Navigator_Stop_StairTransition_Patch
-        {
-            public static bool Prefix(Navigator __instance, bool arrived_at_destination, bool play_idle, ref bool __result)
-            {
-                MyTransitionLayer layer = GetTransitionLayer(__instance);
-                if (layer == null || !layer.DeferStop(__instance, arrived_at_destination, play_idle)) return true;
-                __result = true;
-                return false;
-            }
-        }
-
-        [HarmonyPatch(typeof(Navigator))]
-        [HarmonyPatch("SimEveryTick")]
-        public static class Navigator_SimEveryTick_StairTransition_Patch
-        {
-            public static void Postfix(Navigator __instance)
-            {
-                MyTransitionLayer layer = GetTransitionLayer(__instance);
-                if (layer == null || !layer.TryTakePendingStop(out bool arrived, out bool playIdle)) return;
-
-                __instance.Stop(arrived, playIdle);
-            }
-        }
-
-        [HarmonyPatch(typeof(Navigator))]
-        [HarmonyPatch("OnDefeated")]
-        public static class Navigator_OnDefeated_StairTransition_Patch
-        {
-            public static void Prefix(Navigator __instance)
-            {
-                SetForcedStop(__instance, true);
-            }
-
-            public static void Postfix(Navigator __instance)
-            {
-                SetForcedStop(__instance, false);
-            }
-        }
-
-        private static void SetForcedStop(Navigator navigator, bool value)
-        {
-            MyTransitionLayer layer = GetTransitionLayer(navigator);
-            if (layer != null) layer.allowForcedStop = value;
         }
 
         // 建筑摆放判定
@@ -384,7 +325,7 @@ namespace Stairs
                 }
                 if (idx == -1)
                 {
-                    Debug.Log("no match @BuildingDef_IsAreaClear_Patch");
+                    Debug.Log("[MOD][Stairs] no match @BuildingDef_IsAreaClear_Patch");
                     return instructions;
                 }
                 // 删除3条指令

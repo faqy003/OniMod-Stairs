@@ -11,7 +11,6 @@ namespace Stairs
         public const float scaffoldingSpeedMultiplier = 1.5f;
         public MyTransitionLayer(Navigator navigator) : base(navigator)
         {
-            //isMovingOnStaris = true;
         }
         public override void BeginTransition(Navigator navigator, Navigator.ActiveTransition transition)
         {
@@ -35,34 +34,34 @@ namespace Stairs
             if (transition.y != 1 && transition.y != -1) return;
             if (transition.x != 1 && transition.x != -1) return;
 
-            int offset;
+            int ev;
             if (transition.y > 0)
             {
                 // 向上：看同高度侧边那格是不是楼梯的"右接"侧
-                offset = Grid.OffsetCell(cell, transition.x, 0);
+                ev = Grid.OffsetCell(cell, transition.x, 0);
                 if (transition.x > 0)
                 {
-                    if (MyGrid.IsRightSet(offset)) return;
+                    if (MyGrid.IsRightSet(ev)) return;
                 }
                 else
                 {
-                    if (!MyGrid.IsRightSet(offset)) return;
+                    if (!MyGrid.IsRightSet(ev)) return;
                 }
             }
             else
             {
                 // 向下：看正下方那格是不是楼梯的"右接"侧
-                offset = Grid.OffsetCell(cell, 0, transition.y);
+                ev = Grid.OffsetCell(cell, 0, transition.y);
                 if (transition.x > 0)
                 {
-                    if (!MyGrid.IsRightSet(offset)) return;
+                    if (!MyGrid.IsRightSet(ev)) return;
                 }
                 else
                 {
-                    if (MyGrid.IsRightSet(offset)) return;
+                    if (MyGrid.IsRightSet(ev)) return;
                 }
             }
-            if (!MyGrid.IsHypotenuse(offset)) return;
+            if (!MyGrid.IsHypotenuse(ev)) return;
 
             if (transition.y > 0)
             {
@@ -79,84 +78,43 @@ namespace Stairs
             transition.anim = "floor_floor_1_0_loop";
             isMovingOnStaris = true;
             transitionOriginCell = cell;
-            transitionHypotenuseCell = offset;
             transitionTargetCell = Grid.OffsetCell(cell, transition.x, transition.y);
-            targetPos = Grid.CellToPosCBC(transitionTargetCell, navigator.sceneLayer);
-            startPos = navigator.transform.GetPosition();
         }
 
         public override void EndTransition(Navigator navigator, Navigator.ActiveTransition transition)
         {
             base.EndTransition(navigator, transition);
 
-            if (isMovingOnStaris)
+            int recoveryCell = Grid.InvalidCell;
+            if (isMovingOnStaris && MyGrid.Masks != null)
             {
-                int cell = Grid.PosToCell(navigator.transform.GetPosition());
-                if (MyGrid.IsHypotenuse(cell))
+                int currentCell = Grid.PosToCell(navigator);
+                if (Grid.IsValidCell(currentCell) && MyGrid.IsHypotenuse(currentCell))
                 {
-                    if (pendingStop && Grid.IsValidCell(transitionTargetCell))
+                    if (Grid.IsValidCell(transitionTargetCell) && !MyGrid.IsHypotenuse(transitionTargetCell))
                     {
-                        navigator.transform.position = targetPos;
+                        recoveryCell = transitionTargetCell;
                     }
-                    else
+                    else if (Grid.IsValidCell(transitionOriginCell) && !MyGrid.IsHypotenuse(transitionOriginCell))
                     {
-                        navigator.transform.position = startPos;
+                        recoveryCell = transitionOriginCell;
                     }
                 }
             }
-            isMovingOnStaris = false;
-            transitionOriginCell = Grid.InvalidCell;
-            transitionHypotenuseCell = Grid.InvalidCell;
-            transitionTargetCell = Grid.InvalidCell;
 
+            isMovingOnStaris = false;
+            if (Grid.IsValidCell(recoveryCell))
+            {
+                navigator.transform.SetPosition(Grid.CellToPosCCC(recoveryCell, navigator.sceneLayer));
+                navigator.cachedCell = recoveryCell;
+                //navigator.BoxingTrigger<int>((int)GameHashes.NavigationCellChanged, recoveryCell);
+                //Debug.LogFormat("[MOD][Stairs] Recovered navigator {0} from stair intermediate cell to {1}",
+                //    navigator.GetInstanceID(), recoveryCell);
+            }
         }
 
         public bool isMovingOnStaris = false;
         public int transitionOriginCell = Grid.InvalidCell;
-        public bool allowForcedStop = false;
-        private int transitionHypotenuseCell = Grid.InvalidCell;
-        private int transitionTargetCell = Grid.InvalidCell;
-        private bool pendingStop;
-        private bool pendingStopArrived;
-        private bool pendingStopPlayIdle;
-        private Vector3 startPos;
-        private Vector3 targetPos;
-
-        public bool DeferStop(Navigator navigator, bool arrivedAtDestination, bool playIdle)
-        {
-            if (!isMovingOnStaris) return false;
-            if (allowForcedStop)
-            {
-                pendingStop = false;
-                return false;
-            }
-
-            int currentCell = Grid.PosToCell(navigator);
-            bool invalidCell = !Grid.IsValidCell(currentCell);
-            bool supportRemoved = MyGrid.Masks == null ||
-                !Grid.IsValidCell(transitionHypotenuseCell) ||
-                !MyGrid.IsHypotenuse(transitionHypotenuseCell);
-            bool navTypeChanged = navigator.CurrentNavType != NavType.Floor;
-            if (invalidCell || supportRemoved || navTypeChanged)
-            {
-                pendingStop = false;
-                return false;
-            }
-
-            pendingStop = true;
-            pendingStopArrived = arrivedAtDestination;
-            pendingStopPlayIdle = playIdle;
-            return true;
-        }
-
-        public bool TryTakePendingStop(out bool arrivedAtDestination, out bool playIdle)
-        {
-            arrivedAtDestination = pendingStopArrived;
-            playIdle = pendingStopPlayIdle;
-            if (isMovingOnStaris || !pendingStop) return false;
-
-            pendingStop = false;
-            return true;
-        }
+        public int transitionTargetCell = Grid.InvalidCell;
     }
 }
